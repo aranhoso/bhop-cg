@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { SourceMovement } from './physics/source_movement.js';
 
 // =============================================================================
 // Cena e Configuração Básica
@@ -23,22 +24,11 @@ scene.add(directionalLight);
 // Estado e Física do Jogador
 // =============================================================================
 
-const player = {
-    height: 1.8,
-    velocity: new THREE.Vector3(0, 0, 0),
-    isOnGround: false,
-    // Constantes de física ajustadas para bhop
-    gravity: 20.0,
-    friction: 6.0,
-    jumpStrength: 8.5,
-    maxSpeedGround: 7.0,
-    airAcceleration: 15.0,
-    maxAirSpeed: 30.0,      // Velocidade máxima que pode ser ganha por frame no ar
-    stopSpeed: 1.0         // Velocidade mínima antes do atrito parar completamente
-};
+// Replace the old player object with the new Source movement system
+const sourceMovement = new SourceMovement(camera);
 
 // Posição inicial da câmera/jogador
-camera.position.y = player.height;
+camera.position.y = 1.8;
 
 // =============================================================================
 // UI Elements
@@ -135,120 +125,15 @@ function animate() {
     requestAnimationFrame(animate);
     const deltaTime = clock.getDelta();
 
-    updatePlayer(deltaTime);
+    // Use the new Source movement system
+    sourceMovement.update(deltaTime, keysPressed);
+
+    // Update speed display
+    const horizontalSpeed = sourceMovement.getHorizontalSpeed();
+    speedDisplay.textContent = `Speed: ${horizontalSpeed.toFixed(1)}`;
 
     renderer.render(scene, camera);
 }
-
-function updatePlayer(deltaTime) {
-    // 1. Obter direção de movimento do input
-    const wishdir = getWishDirection();
-    
-    // 2. Lógica de movimento separada para chão e ar
-    if (player.isOnGround) {
-        groundMove(wishdir, deltaTime);
-    } else {
-        airMove(wishdir, deltaTime);
-    }
-
-    // 3. Aplicar gravidade
-    player.velocity.y -= player.gravity * deltaTime;
-
-    // 4. Mover o jogador com base na velocidade (aplicar diretamente na posição da câmera)
-    camera.position.x += player.velocity.x * deltaTime;
-    camera.position.z += player.velocity.z * deltaTime;
-    camera.position.y += player.velocity.y * deltaTime;
-
-    // 5. Lógica de colisão simples (chão e teto)
-    if (camera.position.y < player.height) {
-        camera.position.y = player.height;
-        player.velocity.y = 0;
-        player.isOnGround = true;
-    } else {
-        player.isOnGround = false;
-    }
-
-    // 6. Lógica de pulo
-    if (keysPressed[' '] && player.isOnGround) {
-        player.velocity.y = player.jumpStrength;
-        player.isOnGround = false;
-    }
-
-    // 7. Atualizar display de velocidade
-    const horizontalSpeed = Math.sqrt(player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z);
-    speedDisplay.textContent = `Speed: ${horizontalSpeed.toFixed(1)}`;
-}
-
-function getWishDirection() {
-    const direction = new THREE.Vector3();
-    const forward = new THREE.Vector3();
-    const right = new THREE.Vector3();
-
-    camera.getWorldDirection(forward);
-    forward.y = 0;
-    forward.normalize();
-    
-    right.crossVectors(camera.up, forward).normalize();
-    
-
-    // comandos do teclado WASD
-    if (keysPressed['w']) direction.add(forward);
-    if (keysPressed['a']) direction.add(right);
-    if (keysPressed['s']) direction.sub(forward);
-    if (keysPressed['d']) direction.sub(right);
-
-    return direction.normalize();
-}
-
-function groundMove(wishdir, deltaTime) {
-    // Aplicar atrito melhorado
-    const speed = Math.sqrt(player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z);
-    
-    if (speed > 0) {
-        const drop = Math.max(speed, player.stopSpeed) * player.friction * deltaTime;
-        const newSpeed = Math.max(0, speed - drop);
-        const scale = newSpeed / speed;
-        
-        player.velocity.x *= scale;
-        player.velocity.z *= scale;
-    }
-
-    // Aceleração no chão
-    if (wishdir.length() > 0) {
-        const currentSpeed = player.velocity.x * wishdir.x + player.velocity.z * wishdir.z;
-        const addSpeed = player.maxSpeedGround - currentSpeed;
-        
-        if (addSpeed > 0) {
-            const accelSpeed = Math.min(addSpeed, player.airAcceleration * player.maxSpeedGround * deltaTime);
-            player.velocity.x += wishdir.x * accelSpeed;
-            player.velocity.z += wishdir.z * accelSpeed;
-        }
-    }
-}
-
-function airMove(wishdir, deltaTime) {
-    // Air strafing: permite mudanças de direção no ar
-    if (wishdir.length() === 0) return;
-    
-    // Velocidade atual no plano horizontal
-    const currentSpeed = Math.sqrt(player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z);
-    
-    // Projeta a velocidade atual na direção desejada
-    const currentSpeedInWishdir = player.velocity.x * wishdir.x + player.velocity.z * wishdir.z;
-    
-    // Calcula quanto de velocidade podemos adicionar na direção desejada
-    const addSpeed = player.maxAirSpeed - currentSpeedInWishdir;
-    
-    if (addSpeed > 0) {
-        // Limita a aceleração baseada no tempo
-        const accelSpeed = Math.min(addSpeed, player.airAcceleration * deltaTime);
-        
-        // Adiciona velocidade na direção desejada
-        player.velocity.x += wishdir.x * accelSpeed;
-        player.velocity.z += wishdir.z * accelSpeed;
-    }
-}
-
 
 // Ajusta a tela se a janela for redimensionada
 window.addEventListener('resize', () => {
